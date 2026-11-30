@@ -243,8 +243,7 @@ public class Parser
 
                 // Track function/procedure nesting so `end Adder;` inside the
                 // arch declarative region doesn't end the whole architecture.
-                if ((comparer.Contains("function ") && comparer.Contains(" is")) ||
-                    (comparer.Contains("procedure ") && comparer.Contains(" is")))
+                if (global::Parser.Models.VhdlText.OpensSubprogramBody(comparer))
                 {
                     funcProcDepth++;
                     continue;
