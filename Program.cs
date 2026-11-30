@@ -64,8 +64,11 @@ class Program
             // previous file never leak forward and suppress a genuine error.
             Interpreter.Services.PackageRegistry.Instance.Clear();
             Interpreter.Services.FunctionRegistry.Instance.Clear();
-            try { Interpreter.Services.PackageSubtypeScanner.ScanFile(file); } catch { /* best-effort */ }
-            try { Interpreter.Services.PackageRegistry.Instance.RegisterDeclaredNamesFromSource(File.ReadAllText(file)); } catch { /* best-effort */ }
+            // Best effort, as the app's scan: the file is still parsed (and its error shown).
+            try { Interpreter.Services.PackageSubtypeScanner.ScanFile(file); }
+            catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: package subtypes not scanned: {e.Message}"); }
+            try { Interpreter.Services.PackageRegistry.Instance.RegisterDeclaredNamesFromSource(File.ReadAllText(file)); }
+            catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: declared names not registered: {e.Message}"); }
 
             Repositories.Parser parser = new(file);
             string? parseError = null;
