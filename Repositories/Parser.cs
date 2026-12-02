@@ -159,6 +159,8 @@ public class Parser
         var configurations = new ConfigurationLineSkipper();
         string currentArchName = string.Empty;
         string currentEntityArchName = string.Empty;
+        // Where the current architecture names its entity: an unknown entity is reported there, as GHDL does.
+        (int Line, int Column) entityNameAt = (0, 1);
         // Track nested function/procedure depth so `end <name>;` lines for
         // local helpers don't get mis-detected as the architecture's end.
         int funcProcDepth = 0;
@@ -185,6 +187,7 @@ public class Parser
                 var archParts = item.Split(' ');
                 currentArchName = archParts.Length > 1 ? archParts[1] : string.Empty;
                 currentEntityArchName = archParts.Length > 3 ? archParts[3] : string.Empty;
+                entityNameAt = (entry.lineNo, Math.Max(1, item.IndexOf(" of ", StringComparison.OrdinalIgnoreCase) + 5));
                 it = 2;
                 funcProcDepth = 0;
             }
@@ -232,7 +235,7 @@ public class Parser
                     && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b"))
                 {
                     Entity oneLineEntity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
-                    if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entry.lineNo);
+                    if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
                     Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics);
                     oneLineArch.Syntetize(rawEntity, cancellationToken);
                     oneLineEntity.SetArchitecture(oneLineArch);
@@ -303,7 +306,7 @@ public class Parser
                     if (shouldClose)
                     {
                         Entity entity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
-                        if (entity == null) throw EntityNotFound(currentEntityArchName, entry.lineNo);
+                        if (entity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
 
                         Architecture arch = new(entity.Ports, entity.Generics);
                         // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
@@ -322,6 +325,6 @@ public class Parser
     /// entities seeded from the project's other files (G21); GHDL reports the
     /// unit at the architecture.
     /// </summary>
-    private static global::Parser.Models.ParserException EntityNotFound(string entityName, int lineIndex) =>
-        new($"entity \"{entityName}\" not found", lineIndex + 1, 1);
+    private static global::Parser.Models.ParserException EntityNotFound(string entityName, int lineIndex, int column) =>
+        new($"entity \"{entityName}\" not found", lineIndex + 1, column);
 }
