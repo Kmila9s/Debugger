@@ -274,17 +274,17 @@ public class Parser
                     if (endName == "architecture")
                     {
                         // Explicit `end architecture [<label>];` — the keyword makes
-                        // this unambiguously the architecture end, so a present label
-                        // MUST match the arch (or entity) name; a wrong one is an error.
+                        // this unambiguously the architecture end. GHDL rejects a label that
+                        // is not the architecture's; Kmila closes it anyway (rule 26).
                         string endLabel = parts.Length >= 3 ? parts[2].TrimEnd(';') : string.Empty;
                         bool labelOk =
                             string.IsNullOrEmpty(endLabel) ||
                             endLabel == currentArchName.ToLower() ||
                             endLabel == currentEntityArchName.ToLower();
                         if (!labelOk)
-                            throw new global::Parser.Models.ParserException(
-                                $"end label '{endLabel}' does not match architecture '{currentArchName}'",
-                                entry.lineNo + 1, 1);
+                            SkipDiagnosticLog.Instance.AddConformance("GHDL-END-LABEL", endLabel,
+                                $"misspelling, \"{currentArchName}\" expected",
+                                $"ignores the label and closes architecture \"{currentArchName}\"", entry.lineNo + 1);
                         shouldClose = true;
                     }
                     else
