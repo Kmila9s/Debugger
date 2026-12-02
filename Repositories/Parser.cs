@@ -236,7 +236,7 @@ public class Parser
                 {
                     Entity oneLineEntity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                     if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
-                    Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics);
+                    Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics) { EntityDeclarations = oneLineEntity.Declarations };
                     oneLineArch.Syntetize(rawEntity, cancellationToken);
                     oneLineEntity.SetArchitecture(oneLineArch);
                     rawEntity = new();
@@ -308,7 +308,7 @@ public class Parser
                         Entity entity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                         if (entity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
 
-                        Architecture arch = new(entity.Ports, entity.Generics);
+                        Architecture arch = new(entity.Ports, entity.Generics) { EntityDeclarations = entity.Declarations };
                         // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                         arch.Syntetize(rawEntity, cancellationToken);
                         entity.SetArchitecture(arch);
