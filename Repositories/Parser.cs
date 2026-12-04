@@ -81,7 +81,7 @@ public class Parser
     public Parser(string filePath)
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException();
-        FileContent = File.ReadAllText(filePath);
+        FileContent = Interpreter.Services.GenericPackages.Read(filePath);
     }
 
     private Parser() => FileContent = string.Empty;
