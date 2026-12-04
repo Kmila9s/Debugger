@@ -202,8 +202,10 @@ public class Parser
                 // line that opened it. An entity declarative region has no nested
                 // `end`, so a standalone `end` word on an `entity …;` line always
                 // closes it — fix the scanner rather than demand a line layout.
-                bool inlineEntityEnd = comparer.StartsWith("entity") && comparer.EndsWith(";")
-                    && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b");
+                // Also the `end [entity] [X];` that closes the last clause's line (`y : out bit); end ci;`).
+                bool inlineEntityEnd = comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith)
+                    && (comparer.StartsWith("entity") && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b")
+                        || System.Text.RegularExpressions.Regex.IsMatch(comparer, @"[;)]\s*end(?:\s+entity)?(?:\s+\w+)?\s*;$"));
                 if (((comparer.StartsWith("end ") || comparer == "end;") && comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith))
                     || inlineEntityEnd)
                 {
