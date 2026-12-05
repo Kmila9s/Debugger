@@ -81,7 +81,7 @@ public class Parser
     public Parser(string filePath)
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException();
-        FileContent = File.ReadAllText(filePath);
+        FileContent = Interpreter.Services.GenericPackages.Read(filePath);
     }
 
     private Parser() => FileContent = string.Empty;
@@ -159,6 +159,8 @@ public class Parser
         var configurations = new ConfigurationLineSkipper();
         string currentArchName = string.Empty;
         string currentEntityArchName = string.Empty;
+        // Where the current architecture names its entity: an unknown entity is reported there, as GHDL does.
+        (int Line, int Column) entityNameAt = (0, 1);
         // Track nested function/procedure depth so `end <name>;` lines for
         // local helpers don't get mis-detected as the architecture's end.
         int funcProcDepth = 0;
@@ -185,6 +187,7 @@ public class Parser
                 var archParts = item.Split(' ');
                 currentArchName = archParts.Length > 1 ? archParts[1] : string.Empty;
                 currentEntityArchName = archParts.Length > 3 ? archParts[3] : string.Empty;
+                entityNameAt = (entry.lineNo, Math.Max(1, item.IndexOf(" of ", StringComparison.OrdinalIgnoreCase) + 5));
                 it = 2;
                 funcProcDepth = 0;
             }
@@ -199,8 +202,10 @@ public class Parser
                 // line that opened it. An entity declarative region has no nested
                 // `end`, so a standalone `end` word on an `entity …;` line always
                 // closes it — fix the scanner rather than demand a line layout.
-                bool inlineEntityEnd = comparer.StartsWith("entity") && comparer.EndsWith(";")
-                    && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b");
+                // Also the `end [entity] [X];` that closes the last clause's line (`y : out bit); end ci;`).
+                bool inlineEntityEnd = comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith)
+                    && (comparer.StartsWith("entity") && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b")
+                        || System.Text.RegularExpressions.Regex.IsMatch(comparer, @"[;)]\s*end(?:\s+entity)?(?:\s+\w+)?\s*;$"));
                 if (((comparer.StartsWith("end ") || comparer == "end;") && comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith))
                     || inlineEntityEnd)
                 {
@@ -232,8 +237,8 @@ public class Parser
                     && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b"))
                 {
                     Entity oneLineEntity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
-                    if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entry.lineNo);
-                    Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics);
+                    if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
+                    Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics) { EntityDeclarations = oneLineEntity.Declarations };
                     oneLineArch.Syntetize(rawEntity, cancellationToken);
                     oneLineEntity.SetArchitecture(oneLineArch);
                     rawEntity = new();
@@ -243,8 +248,7 @@ public class Parser
 
                 // Track function/procedure nesting so `end Adder;` inside the
                 // arch declarative region doesn't end the whole architecture.
-                if ((comparer.Contains("function ") && comparer.Contains(" is")) ||
-                    (comparer.Contains("procedure ") && comparer.Contains(" is")))
+                if (global::Parser.Models.VhdlText.OpensSubprogramBody(comparer))
                 {
                     funcProcDepth++;
                     continue;
@@ -275,17 +279,17 @@ public class Parser
                     if (endName == "architecture")
                     {
                         // Explicit `end architecture [<label>];` — the keyword makes
-                        // this unambiguously the architecture end, so a present label
-                        // MUST match the arch (or entity) name; a wrong one is an error.
+                        // this unambiguously the architecture end. GHDL rejects a label that
+                        // is not the architecture's; Kmila closes it anyway (rule 26).
                         string endLabel = parts.Length >= 3 ? parts[2].TrimEnd(';') : string.Empty;
                         bool labelOk =
                             string.IsNullOrEmpty(endLabel) ||
                             endLabel == currentArchName.ToLower() ||
                             endLabel == currentEntityArchName.ToLower();
                         if (!labelOk)
-                            throw new global::Parser.Models.ParserException(
-                                $"end label '{endLabel}' does not match architecture '{currentArchName}'",
-                                entry.lineNo + 1, 1);
+                            SkipDiagnosticLog.Instance.AddConformance("GHDL-END-LABEL", endLabel,
+                                $"misspelling, \"{currentArchName}\" expected",
+                                $"ignores the label and closes architecture \"{currentArchName}\"", entry.lineNo + 1);
                         shouldClose = true;
                     }
                     else
@@ -304,9 +308,9 @@ public class Parser
                     if (shouldClose)
                     {
                         Entity entity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
-                        if (entity == null) throw EntityNotFound(currentEntityArchName, entry.lineNo);
+                        if (entity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
 
-                        Architecture arch = new(entity.Ports, entity.Generics);
+                        Architecture arch = new(entity.Ports, entity.Generics) { EntityDeclarations = entity.Declarations };
                         // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                         arch.Syntetize(rawEntity, cancellationToken);
                         entity.SetArchitecture(arch);
@@ -323,6 +327,6 @@ public class Parser
     /// entities seeded from the project's other files (G21); GHDL reports the
     /// unit at the architecture.
     /// </summary>
-    private static global::Parser.Models.ParserException EntityNotFound(string entityName, int lineIndex) =>
-        new($"entity \"{entityName}\" not found", lineIndex + 1, 1);
+    private static global::Parser.Models.ParserException EntityNotFound(string entityName, int lineIndex, int column) =>
+        new($"entity \"{entityName}\" not found", lineIndex + 1, column);
 }
