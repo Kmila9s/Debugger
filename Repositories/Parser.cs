@@ -73,26 +73,36 @@ public class Parser
     /// <summary>
     /// Initializes a new instance of the <see cref="Parser"/> class.
     /// </summary>
+    /// <param name="design">The load the file is read in: its registries, its log, its progress.</param>
     /// <param name="filePath">The path to the VHDL file to parse.</param>
     /// <exception cref="FileNotFoundException">Thrown if the specified file does not exist.</exception>
     /// <remarks>
     /// The constructor reads the entire file content into memory during initialization.
     /// </remarks>
-    public Parser(string filePath)
+    public Parser(Interpreter.Services.DesignContext design, string filePath)
     {
-        if (!File.Exists(filePath)) throw new FileNotFoundException();
-        FileContent = Interpreter.Services.GenericPackages.Read(filePath);
+        if (!File.Exists(filePath)) throw new FileNotFoundException($"\"{filePath}\" does not exist: there is no VHDL file to parse", filePath);
+        Design = design;
+        FileContent = Interpreter.Services.GenericPackages.Read(design, filePath);
     }
 
-    private Parser() => FileContent = string.Empty;
+    private Parser(Interpreter.Services.DesignContext design)
+    {
+        Design = design;
+        FileContent = string.Empty;
+    }
+
+    /// <summary>The load this parser reads in (v3.2.7 C3): its entities and architectures are analysed there.</summary>
+    public Interpreter.Services.DesignContext Design { get; }
 
     /// <summary>
     /// Creates a parser over in-memory source text (e.g. an elaborated,
     /// flattened design) so callers never have to round-trip it through a
     /// temporary file.
     /// </summary>
+    /// <param name="design">The load the source is read in.</param>
     /// <param name="source">The complete VHDL source to parse.</param>
-    public static Parser FromSource(string source) => new() { FileContent = source ?? string.Empty };
+    public static Parser FromSource(Interpreter.Services.DesignContext design, string source) => new(design) { FileContent = source ?? string.Empty };
 
     /// <summary>
     /// Parses the VHDL file content to identify and create Entity and Architecture objects.
@@ -210,7 +220,7 @@ public class Parser
                     || inlineEntityEnd)
                 {
                     rawEntity.Add((entry.lineNo, item.Trim()));
-                    var entity = new Entity();
+                    var entity = new Entity(Design);
                     // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                     entity.Syntetize(rawEntity, cancellationToken);
                     Entities.Add(entity);
@@ -238,7 +248,7 @@ public class Parser
                 {
                     Entity oneLineEntity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                     if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
-                    Architecture oneLineArch = new(oneLineEntity.Ports, oneLineEntity.Generics) { EntityDeclarations = oneLineEntity.Declarations };
+                    Architecture oneLineArch = new(Design, oneLineEntity.Ports, oneLineEntity.Generics) { EntityDeclarations = oneLineEntity.Declarations };
                     oneLineArch.Syntetize(rawEntity, cancellationToken);
                     oneLineEntity.SetArchitecture(oneLineArch);
                     rawEntity = new();
@@ -287,7 +297,7 @@ public class Parser
                             endLabel == currentArchName.ToLower() ||
                             endLabel == currentEntityArchName.ToLower();
                         if (!labelOk)
-                            SkipDiagnosticLog.Instance.AddConformance("GHDL-END-LABEL", endLabel,
+                            Design.Diagnostics.AddConformance("GHDL-END-LABEL", endLabel,
                                 $"misspelling, \"{currentArchName}\" expected",
                                 $"ignores the label and closes architecture \"{currentArchName}\"", entry.lineNo + 1);
                         shouldClose = true;
@@ -310,7 +320,7 @@ public class Parser
                         Entity entity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                         if (entity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
 
-                        Architecture arch = new(entity.Ports, entity.Generics) { EntityDeclarations = entity.Declarations };
+                        Architecture arch = new(Design, entity.Ports, entity.Generics) { EntityDeclarations = entity.Declarations };
                         // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                         arch.Syntetize(rawEntity, cancellationToken);
                         entity.SetArchitecture(arch);
