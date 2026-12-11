@@ -96,13 +96,21 @@ public class Parser
     public Interpreter.Services.DesignContext Design { get; }
 
     /// <summary>
+    /// False for a unit's text read without its context clause (a companion unit of another file, G21): its units see
+    /// every package, and no name is reported as not visible (v3.2.7 C8).
+    /// </summary>
+    public bool KnowsContext { get; init; } = true;
+
+    /// <summary>
     /// Creates a parser over in-memory source text (e.g. an elaborated,
     /// flattened design) so callers never have to round-trip it through a
     /// temporary file.
     /// </summary>
     /// <param name="design">The load the source is read in.</param>
     /// <param name="source">The complete VHDL source to parse.</param>
-    public static Parser FromSource(Interpreter.Services.DesignContext design, string source) => new(design) { FileContent = source ?? string.Empty };
+    /// <param name="knowsContext">False for a unit's text without its context clause (<see cref="KnowsContext"/>).</param>
+    public static Parser FromSource(Interpreter.Services.DesignContext design, string source, bool knowsContext = true) =>
+        new(design) { FileContent = source ?? string.Empty, KnowsContext = knowsContext };
 
     /// <summary>
     /// Parses the VHDL file content to identify and create Entity and Architecture objects.
@@ -156,6 +164,21 @@ public class Parser
         // a structural line (`end architecture X;  -- note`) can't hide the
         // ';' the scanner keys on.
         var codeLines = source.Code;
+        // Where each line starts in the code text, for the context clause before a unit (v3.2.7 C8).
+        string code = string.Join('\n', codeLines);
+        var lineStarts = new int[codeLines.Count + 1];
+        for (int i = 0; i < codeLines.Count; i++) lineStarts[i + 1] = lineStarts[i] + codeLines[i].Length + 1;
+        // What a unit that starts on `start` and has the lines `unit` sees: its context clause and the use clauses in it,
+        // after `outer` (its entity's, for an architecture); an elaborated text also sees its inlined units' clauses.
+        Visibility UnitVisibility(Visibility? outer, int start, List<(int line, string text)> unit)
+        {
+            var seen = (outer ?? (KnowsContext ? Visibility.OfContext(null) : Visibility.Unknown))
+                .Then(Visibility.ContextBefore(code, lineStarts[start]))
+                .Then(string.Join('\n', unit.Select(l => l.text)));
+            if (!KnowsContext) seen = seen.Then(Visibility.Unknown);
+            return Design.Packages.InlinedUses is { } inlined ? seen.Then(inlined) : seen;
+        }
+        int unitStart = 0;
         var content = new List<(int lineNo, string text)>(codeLines.Count);
         for (int i = 0; i < codeLines.Count; i++)
         {
@@ -187,6 +210,7 @@ public class Parser
             // Detect start of entity block
             if (comparer.StartsWith("entity"))
             {
+                if (it == 0) unitStart = entry.lineNo;
                 it = 1;
             }
             // Detect start of architecture block and extract associated entity name
@@ -198,6 +222,7 @@ public class Parser
                 currentArchName = archParts.Length > 1 ? archParts[1] : string.Empty;
                 currentEntityArchName = archParts.Length > 3 ? archParts[3] : string.Empty;
                 entityNameAt = (entry.lineNo, Math.Max(1, item.IndexOf(" of ", StringComparison.OrdinalIgnoreCase) + 5));
+                if (it == 0) unitStart = entry.lineNo;
                 it = 2;
                 funcProcDepth = 0;
             }
@@ -220,7 +245,7 @@ public class Parser
                     || inlineEntityEnd)
                 {
                     rawEntity.Add((entry.lineNo, item.Trim()));
-                    var entity = new Entity(Design);
+                    var entity = new Entity(Design) { Visibility = UnitVisibility(null, unitStart, rawEntity) };
                     // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                     entity.Syntetize(rawEntity, cancellationToken);
                     Entities.Add(entity);
@@ -248,7 +273,8 @@ public class Parser
                 {
                     Entity oneLineEntity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                     if (oneLineEntity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
-                    Architecture oneLineArch = new(Design, oneLineEntity.Ports, oneLineEntity.Generics) { EntityDeclarations = oneLineEntity.Declarations };
+                    Architecture oneLineArch = new(Design, oneLineEntity.Ports, oneLineEntity.Generics)
+                        { EntityDeclarations = oneLineEntity.Declarations, Visibility = UnitVisibility(oneLineEntity.Visibility, unitStart, rawEntity) };
                     oneLineArch.Syntetize(rawEntity, cancellationToken);
                     oneLineEntity.SetArchitecture(oneLineArch);
                     rawEntity = new();
@@ -320,7 +346,8 @@ public class Parser
                         Entity entity = Entities.FirstOrDefault(p => p.Name.Equals(currentEntityArchName, StringComparison.OrdinalIgnoreCase)) ?? default!;
                         if (entity == null) throw EntityNotFound(currentEntityArchName, entityNameAt.Line, entityNameAt.Column);
 
-                        Architecture arch = new(Design, entity.Ports, entity.Generics) { EntityDeclarations = entity.Declarations };
+                        Architecture arch = new(Design, entity.Ports, entity.Generics)
+                            { EntityDeclarations = entity.Declarations, Visibility = UnitVisibility(entity.Visibility, unitStart, rawEntity) };
                         // F-G-08 pass 4: use the tuple-list + ct overload so wall-timeout can break out.
                         arch.Syntetize(rawEntity, cancellationToken);
                         entity.SetArchitecture(arch);
