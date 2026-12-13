@@ -60,17 +60,16 @@ class Program
             // Mirror the app/Interpreter scan path (Interpreter/Program.cs) so this
             // file's declared names resolve and the undeclared-identifier check does
             // not throw on valid VHDL — otherwise legal designs produce cosmetic
-            // "[Error] no declaration ..." noise here. Clear per file so names from a
-            // previous file never leak forward and suppress a genuine error.
-            Interpreter.Services.PackageRegistry.Instance.Clear();
-            Interpreter.Services.FunctionRegistry.Instance.Clear();
+            // "[Error] no declaration ..." noise here. Each file is a load of its own (v3.2.7 C3), so names
+            // from a previous file never leak forward and suppress a genuine error.
+            var load = new Interpreter.Services.DesignContext();
             // Best effort, as the app's scan: the file is still parsed (and its error shown).
-            try { Interpreter.Services.PackageSubtypeScanner.ScanFile(file); }
+            try { Interpreter.Services.PackageSubtypeScanner.ScanFile(load, file); }
             catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: package subtypes not scanned: {e.Message}"); }
-            try { Interpreter.Services.PackageRegistry.Instance.RegisterDeclaredNamesFromSource(File.ReadAllText(file)); }
+            try { load.Packages.RegisterDeclaredNamesFromSource(File.ReadAllText(file)); }
             catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: declared names not registered: {e.Message}"); }
 
-            Repositories.Parser parser = new(file);
+            Repositories.Parser parser = new(load, file);
             string? parseError = null;
             try
             {
