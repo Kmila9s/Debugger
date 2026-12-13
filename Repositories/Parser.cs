@@ -201,20 +201,20 @@ public class Parser
         foreach (var entry in content)
         {
             var item = entry.text;
-            string comparer = item.ToLower();
+            string comparer = item.ToLowerInvariant();
 
             // A configuration declaration (G20) is a design unit of its own: the
             // elaborator applies it; the structural scan skips it.
             if (it == 0 && configurations.Consume(comparer)) continue;
 
             // Detect start of entity block
-            if (comparer.StartsWith("entity"))
+            if (comparer.StartsWith("entity", StringComparison.Ordinal))
             {
                 if (it == 0) unitStart = entry.lineNo;
                 it = 1;
             }
             // Detect start of architecture block and extract associated entity name
-            else if (comparer.StartsWith("architecture"))
+            else if (comparer.StartsWith("architecture", StringComparison.Ordinal))
             {
                 // Format: "architecture ArchName of EntityName is"
                 // Index:       0           1      2      3       4
@@ -238,10 +238,10 @@ public class Parser
                 // `end`, so a standalone `end` word on an `entity …;` line always
                 // closes it — fix the scanner rather than demand a line layout.
                 // Also the `end [entity] [X];` that closes the last clause's line (`y : out bit); end ci;`).
-                bool inlineEntityEnd = comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith)
-                    && (comparer.StartsWith("entity") && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b")
+                bool inlineEntityEnd = comparer.EndsWith(";", StringComparison.Ordinal) && !_excludedEnds.Any(e => comparer.EndsWith(e, StringComparison.Ordinal))
+                    && (comparer.StartsWith("entity", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b")
                         || System.Text.RegularExpressions.Regex.IsMatch(comparer, @"[;)]\s*end(?:\s+entity)?(?:\s+\w+)?\s*;$"));
-                if (((comparer.StartsWith("end ") || comparer == "end;") && comparer.EndsWith(";") && !_excludedEnds.Any(comparer.EndsWith))
+                if (((comparer.StartsWith("end ", StringComparison.Ordinal) || comparer == "end;") && comparer.EndsWith(";", StringComparison.Ordinal) && !_excludedEnds.Any(e => comparer.EndsWith(e, StringComparison.Ordinal)))
                     || inlineEntityEnd)
                 {
                     rawEntity.Add((entry.lineNo, item.Trim()));
@@ -267,7 +267,7 @@ public class Parser
                 // the `end`-keyed detection below (which needs a line STARTING
                 // with 'end') never fires. The declaration is self-contained, so
                 // synthesize it now. (Fix Kmila, don't require a line layout.)
-                if (comparer.StartsWith("architecture") && comparer.EndsWith(";")
+                if (comparer.StartsWith("architecture", StringComparison.Ordinal) && comparer.EndsWith(";", StringComparison.Ordinal)
                     && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bbegin\b")
                     && System.Text.RegularExpressions.Regex.IsMatch(comparer, @"\bend\b"))
                 {
@@ -290,7 +290,7 @@ public class Parser
                     continue;
                 }
 
-                if ((comparer.StartsWith("end ") || comparer == "end;") && comparer.EndsWith(";"))
+                if ((comparer.StartsWith("end ", StringComparison.Ordinal) || comparer == "end;") && comparer.EndsWith(";", StringComparison.Ordinal))
                 {
                     var parts = comparer.Split(' ');
                     string endName = parts.Length >= 2 ? parts[1].TrimEnd(';') : string.Empty;
@@ -320,8 +320,8 @@ public class Parser
                         string endLabel = parts.Length >= 3 ? parts[2].TrimEnd(';') : string.Empty;
                         bool labelOk =
                             string.IsNullOrEmpty(endLabel) ||
-                            endLabel == currentArchName.ToLower() ||
-                            endLabel == currentEntityArchName.ToLower();
+                            endLabel == currentArchName.ToLowerInvariant() ||
+                            endLabel == currentEntityArchName.ToLowerInvariant();
                         if (!labelOk)
                             Design.Diagnostics.AddConformance("GHDL-END-LABEL", endLabel,
                                 $"misspelling, \"{currentArchName}\" expected",
@@ -337,8 +337,8 @@ public class Parser
                         // throw here: fall through and keep collecting as before.
                         shouldClose =
                             string.IsNullOrEmpty(endName) ||
-                            endName == currentArchName.ToLower() ||
-                            endName == currentEntityArchName.ToLower();
+                            endName == currentArchName.ToLowerInvariant() ||
+                            endName == currentEntityArchName.ToLowerInvariant();
                     }
 
                     if (shouldClose)
