@@ -42,6 +42,9 @@ public sealed class BlockBalanceRule : IVhdlLintRule
     /// <summary>Blocks where <c>begin</c> may appear but need not; every other kind rejects it.</summary>
     private static readonly HashSet<string> OptionalBegin = ["entity", "generate"];
 
+    /// <summary>What a statement outside every design unit can start with: a context item or a unit (LRM 13.1).</summary>
+    private static readonly HashSet<string> OutsideUnits = ["library", "use", "context", "entity", "architecture", "package", "configuration"];
+
     /// <inheritdoc />
     public void Check(LintSource source, List<Diagnostic> sink)
     {
@@ -53,6 +56,16 @@ public sealed class BlockBalanceRule : IVhdlLintRule
         for (int i = 0; i < tokens.Count; i++)
         {
             var (text, line) = tokens[i];
+            // Outside every unit only context items and units may start (M10): other text there
+            // (`signal x : ;` between the use clauses) belongs to nothing and would be dropped unseen.
+            if (stack.Count == 0 && (i == 0 || tokens[i - 1].Text == ";") && !OutsideUnits.Contains(text) && text != "end")
+            {
+                sink.Add(source.Warning(line, "GHDL-OUTSIDE-UNIT",
+                    $"'{text}' outside a design unit: missing entity, architecture, package or configuration; Kmila ignores it up to its ';'")
+                    with { GhdlRejects = true });
+                i = StatementEnd(tokens, i);
+                continue;
+            }
             switch (text)
             {
                 case "end":
