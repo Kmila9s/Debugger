@@ -62,9 +62,9 @@ class Program
             // not throw on valid VHDL — otherwise legal designs produce cosmetic
             // "[Error] no declaration ..." noise here. Each file is a load of its own (v3.2.7 C3), so names
             // from a previous file never leak forward and suppress a genuine error.
-            var load = new Interpreter.Services.DesignContext();
+            var load = new Interpreter.Vhdl.Analysis.DesignContext();
             // Best effort, as the app's scan: the file is still parsed (and its error shown).
-            try { Interpreter.Services.PackageSubtypeScanner.ScanFile(load, file); }
+            try { Interpreter.Vhdl.Analysis.PackageSubtypeScanner.ScanFile(load, file); }
             catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: package subtypes not scanned: {e.Message}"); }
             try { load.Packages.RegisterDeclaredNamesFromSource(File.ReadAllText(file)); }
             catch (Exception e) { Console.WriteLine($"[scan] {Path.GetFileName(file)}: declared names not registered: {e.Message}"); }
