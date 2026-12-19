@@ -1,5 +1,6 @@
-using Interpreter.Models;
-using Interpreter.Services;
+using Interpreter.Vhdl.Analysis;
+using Interpreter.Vhdl.Models;
+
 
 namespace Debugger.Repositories;
 
@@ -79,21 +80,21 @@ public class Parser
     /// <remarks>
     /// The constructor reads the entire file content into memory during initialization.
     /// </remarks>
-    public Parser(Interpreter.Services.DesignContext design, string filePath)
+    public Parser(Interpreter.Vhdl.Analysis.DesignContext design, string filePath)
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException($"\"{filePath}\" does not exist: there is no VHDL file to parse", filePath);
         Design = design;
-        FileContent = Interpreter.Services.GenericPackages.Read(design, filePath);
+        FileContent = Interpreter.Vhdl.Analysis.GenericPackages.Read(design, filePath);
     }
 
-    private Parser(Interpreter.Services.DesignContext design)
+    private Parser(Interpreter.Vhdl.Analysis.DesignContext design)
     {
         Design = design;
         FileContent = string.Empty;
     }
 
     /// <summary>The load this parser reads in (v3.2.7 C3): its entities and architectures are analysed there.</summary>
-    public Interpreter.Services.DesignContext Design { get; }
+    public Interpreter.Vhdl.Analysis.DesignContext Design { get; }
 
     /// <summary>
     /// False for a unit's text read without its context clause (a companion unit of another file, G21): its units see
@@ -109,7 +110,7 @@ public class Parser
     /// <param name="design">The load the source is read in.</param>
     /// <param name="source">The complete VHDL source to parse.</param>
     /// <param name="knowsContext">False for a unit's text without its context clause (<see cref="KnowsContext"/>).</param>
-    public static Parser FromSource(Interpreter.Services.DesignContext design, string source, bool knowsContext = true) =>
+    public static Parser FromSource(Interpreter.Vhdl.Analysis.DesignContext design, string source, bool knowsContext = true) =>
         new(design) { FileContent = source ?? string.Empty, KnowsContext = knowsContext };
 
     /// <summary>
