@@ -7,6 +7,8 @@ include:
       file: '/commit-guard.yml'
     - project: 'kmila-9s/ci-templates'
       file: '/downstream-fanout.yml'
+    - project: 'kmila-9s/ci-templates'
+      file: '/siblings.yml'
 
 stages:
     - test
@@ -16,20 +18,11 @@ stages:
 
 variables:
     GIT_DEPTH: "20"
+    SIBLINGS: "Core Parser LibraryCompiler Interpreter TimeMachine"
 before_script:
-    # Clean every sibling the build touches, including the Interpreter's own
-    # transitive deps (Parser, LibraryCompiler) — otherwise a stale copy left on
-    # the runner from a previous job is used and breaks the build (CS1061).
-    - rm -rf ../Interpreter
-    - rm -rf ../TimeMachine
-    - rm -rf ../Parser
-    - rm -rf ../LibraryCompiler
-    # Clone in dependency order: Parser + LibraryCompiler (needed by Interpreter),
-    # then Interpreter and TimeMachine.
-    - git clone --depth 20 "http://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}:8083/${CI_PROJECT_NAMESPACE}/Parser.git" ../Parser
-    - git clone --depth 20 "http://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}:8083/${CI_PROJECT_NAMESPACE}/LibraryCompiler.git" ../LibraryCompiler
-    - git clone --depth 20 "http://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}:8083/${CI_PROJECT_NAMESPACE}/Interpreter.git" ../Interpreter
-    - git clone --depth 20 "http://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}:8083/${CI_PROJECT_NAMESPACE}/TimeMachine.git" ../TimeMachine
+    # Every sibling the build touches, the Interpreter's own dependencies included, cloned afresh (a stale copy left on the
+    # runner by a previous job broke the build once, CS1061): ci-templates/siblings.yml removes each one before it clones.
+    - !reference [.clone-siblings, script]
 build-test:
     stage: test
     image: mcr.microsoft.com/dotnet/sdk:10.0
