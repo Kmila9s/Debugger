@@ -169,23 +169,23 @@ public class Parser
         string code = string.Join('\n', codeLines);
         var lineStarts = new int[codeLines.Count + 1];
         for (int i = 0; i < codeLines.Count; i++) lineStarts[i + 1] = lineStarts[i] + codeLines[i].Length + 1;
-        // What a unit that starts on `start` and has the lines `unit` sees: its context clause and the use clauses in it,
+        // What a unit that starts at `start` and has the lines `unit` sees: its context clause and the use clauses in it,
         // after `outer` (its entity's, for an architecture); an elaborated text also sees its inlined units' clauses.
+        // (`start` is an offset in the code text.)
         Visibility UnitVisibility(Visibility? outer, int start, List<(int line, string text)> unit)
         {
             var seen = (outer ?? (KnowsContext ? Visibility.OfContext(null) : Visibility.Unknown))
-                .Then(Visibility.ContextBefore(code, lineStarts[start]))
+                .Then(Visibility.ContextBefore(code, start))
                 .Then(string.Join('\n', unit.Select(l => l.text)));
             if (!KnowsContext) seen = seen.Then(Visibility.Unknown);
             return Design.Packages.InlinedUses is { } inlined ? seen.Then(inlined) : seen;
         }
         int unitStart = 0;
-        var content = new List<(int lineNo, string text)>(codeLines.Count);
+        var content = new List<(int lineNo, int column, string text)>(codeLines.Count);
         for (int i = 0; i < codeLines.Count; i++)
         {
-            var trimmed = codeLines[i].Trim();
-            if (trimmed.Length == 0) continue;
-            content.Add((i, trimmed));
+            foreach (var (column, text) in UnitPieces(codeLines[i]))
+                content.Add((i, column, text));
         }
 
         List<(int line, string text)> rawEntity = new();
@@ -211,7 +211,7 @@ public class Parser
             // Detect start of entity block
             if (comparer.StartsWith("entity", StringComparison.Ordinal))
             {
-                if (it == 0) unitStart = entry.lineNo;
+                if (it == 0) unitStart = lineStarts[entry.lineNo] + entry.column;
                 it = 1;
             }
             // Detect start of architecture block and extract associated entity name
@@ -222,8 +222,8 @@ public class Parser
                 var archParts = item.Split(' ');
                 currentArchName = archParts.Length > 1 ? archParts[1] : string.Empty;
                 currentEntityArchName = archParts.Length > 3 ? archParts[3] : string.Empty;
-                entityNameAt = (entry.lineNo, Math.Max(1, item.IndexOf(" of ", StringComparison.OrdinalIgnoreCase) + 5));
-                if (it == 0) unitStart = entry.lineNo;
+                entityNameAt = (entry.lineNo, entry.column + Math.Max(1, item.IndexOf(" of ", StringComparison.OrdinalIgnoreCase) + 5));
+                if (it == 0) unitStart = lineStarts[entry.lineNo] + entry.column;
                 it = 2;
                 funcProcDepth = 0;
             }
@@ -359,6 +359,33 @@ public class Parser
             }
         }
     }
+
+    /// <summary>
+    /// <paramref name="line"/> without its outer blanks, cut where a design unit or a context clause follows another statement
+    /// (<c>use ieee.std_logic_1164.all; entity x is</c>, M22): the scan looks for units at the start of a piece. Each piece comes with its
+    /// 0-based column; a blank line has none.
+    /// </summary>
+    private static IEnumerable<(int Column, string Text)> UnitPieces(string line)
+    {
+        int start = 0;
+        if (UnitAfterStatementRe.IsMatch(line))
+            foreach (System.Text.RegularExpressions.Match cut in UnitAfterStatementRe.Matches(global::Parser.Models.VhdlText.MaskStringLiterals(line)))
+            {
+                if (Piece(start, cut.Index) is { } piece) yield return piece;
+                start = cut.Index;
+            }
+        if (Piece(start, line.Length) is { } last) yield return last;
+
+        (int, string)? Piece(int from, int to)
+        {
+            string text = line[from..to], trimmed = text.Trim();
+            return trimmed.Length == 0 ? null : (from + text.IndexOf(trimmed, StringComparison.Ordinal), trimmed);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex UnitAfterStatementRe = new(
+        @"(?<=;)\s*\b(?:library|use|context|package|configuration|entity\s+\w+\s+is|architecture\s+\w+\s+of)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
     /// An architecture whose entity is neither in this text nor among the
